@@ -2202,12 +2202,15 @@ proc semAsgn(c: PContext, n: PNode; mode=asgnNormal): PNode =
                        strictDefs in c.features and isLocalSym(root)
   if le == nil:
     localError(c.config, a.info, "expression has no type")
+    # still check the right side: later passes (sempass2) walk it
+    n[1] = semExpr(c, n[1])
   elif (skipTypes(le, {tyGenericInst, tyAlias, tySink}).kind notin {tyVar} and
         assignable in {arNone, arLentValue, arAddressableConst} and not useStrictDefLet
         ) or (skipTypes(le, abstractVar).kind in {tyOpenArray, tyVarargs} and views notin c.features):
     # Direct assignment to a discriminant is allowed!
     localError(c.config, a.info, errXCannotBeAssignedTo %
                renderTree(a, {renderNoComments}))
+    n[1] = semExpr(c, n[1])
   else:
     let lhs = n[0]
     let rhs = semExprWithType(c, n[1], {efTypeAllowed}, le)
