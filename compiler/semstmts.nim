@@ -2773,16 +2773,24 @@ proc demandRoutineBody(c: PContext; prc: PSym) =
   elif c.prevDemandRoutineBody != nil:
     c.prevDemandRoutineBody(prc)
 
-proc drainBodyTasks*(c: PContext) =
+proc drainBodyTasks*(c: PContext; recovering = false) =
   ## The body pass. In key order, which for stage 1 is simply front to back:
   ## the header pass appended in source order and the on-demand path only ever
-  ## marks entries done early, never reorders them.
+  ## marks entries done early, never reorders them. `recovering`: an error that
+  ## aborts a body loses that body only (see `sem.semTopLevelStmt`).
   var i = 0
   while i < c.bodyTasks.len:
     # not a `for`: a unit's body can enqueue nothing (nested routines are not
     # units) but CAN mark later ones done through `demandRoutineBody`, and the
     # length is re-read so a future stage that does enqueue still terminates.
-    runBodyTask(c, i)
+    if recovering:
+      let infoContextLen = msgs.getInfoContextLen(c.config)
+      try:
+        runBodyTask(c, i) # restores the context it changed, even on an error
+      except ERecoverableError:
+        msgs.setInfoContextLen(c.config, infoContextLen)
+    else:
+      runBodyTask(c, i)
     inc i
 
 const
@@ -2793,7 +2801,7 @@ const
     ## Top-level statements a pending unit may safely outlive. A run of
     ## declarations defers as a batch; anything else flushes it first.
 
-proc flushBodiesBeforeTopLevelStmt*(c: PContext; stmt: PNode) =
+proc flushBodiesBeforeTopLevelStmt*(c: PContext; stmt: PNode; recovering = false) =
   ## Units live only until the next top-level statement that could OBSERVE one.
   ##
   ## Deferring a body all the way to the end of the module is what §2.1 asks
@@ -2813,7 +2821,7 @@ proc flushBodiesBeforeTopLevelStmt*(c: PContext; stmt: PNode) =
   ## instantiations and template expansions, where it is not.
   if stmt.kind notin DeferrableNeighbours and c.currentScope.depthLevel <= 2:
     if c.bodyTasks.len > 0:
-      drainBodyTasks(c)
+      drainBodyTasks(c, recovering)
     # a routine of the cycle group is just as observable:
     for p in c.cyclePartners: drainBodyTasks(p)
 

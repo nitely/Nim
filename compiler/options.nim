@@ -420,6 +420,9 @@ type
     mfmStd ## standard Nim style: `file(line, col)`
     mfmGcc ## GCC/Emacs style: `file:line:col:`
 
+  NsDiagnostic* = tuple[file: string; line, col: int; msg: string; sev: Severity]
+    ## A message `nim m` reported under `--nsKeepErrors`.
+
   ConfigRef* {.acyclic.} = ref object ## every global configuration
                           ## fields marked with '*' are subject to
                           ## the incremental compilation mechanisms
@@ -451,6 +454,17 @@ type
     nsRoots*: seq[string] # `nim ns`: modules built as roots besides the project
                           # (`--nsRoot`), so nimsuggest2 has NIFs for files the
                           # project does not import (unknown files).
+    nsKeepErrors*: bool # under `nim m` run by `nim ns` (`--nsKeepErrors`): a
+                        # module with errors still writes its NIF, and its
+                        # messages next to it, so its importers build too and
+                        # nimsuggest2 loads them instead of compiling them all
+                        # from source in every query.
+    nsDiagnostics*: seq[NsDiagnostic] # the messages of such a `nim m`
+    nsErrorsKept*: bool # such a `nim m` wrote the NIF of a module with errors
+    semAborted*: bool # an error aborted the rest of a module's semcheck: one
+                      # outside any top-level statement (`sem.semTopLevelStmt`), or
+                      # in an import cycle group. What it declared until then is
+                      # in no NIF body, so `--nsKeepErrors` keeps no NIF
     cmdInput*: string  # input command
     projectIsCmd*: bool # whether we're compiling from a command input
     implicitCmd*: bool # whether some flag triggered an implicit `command`

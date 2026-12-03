@@ -482,6 +482,15 @@ proc mainCommand*(graph: ModuleGraph) =
     # per-module compilation model cannot provide (yet); methods dispatch
     # through the classic if-chain dispatchers instead
     excl conf.features, Feature.vtables
+    if conf.nsKeepErrors:
+      # Kept for `writeNsErrors`, which stores them next to the NIF of a module
+      # built with errors. Not those of a speculative check (`compiles`,
+      # `tryConstExpr`, an overload tried), which are not shown.
+      conf.structuredErrorHook = proc (conf: ConfigRef; info: TLineInfo;
+                                       msg: string; sev: Severity) =
+        if conf.m.errorOutputs != {}:
+          conf.nsDiagnostics.add (toFullPath(conf, info), toLinenumber(info),
+                                  toColumn(info), msg, sev)
     # `tStage` for a `nim m` process, so `Process - Stage` is its real startup
     # (exec, runtime init, config replay) rather than its whole runtime.
     timed tStage: commandCheck(graph)

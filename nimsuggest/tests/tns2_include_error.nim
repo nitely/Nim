@@ -1,6 +1,6 @@
-# A module whose include was saved with an error fails to build in `nim ns`
-# and keeps its NIF, which must not be loaded: `highlight` compiles this file
-# (the def twice) instead of answering from the NIFs (two results).
+# A module whose include was saved with an error is built with its errors in
+# `nim ns`, and this file on it: `highlight` answers from their fresh NIFs (two
+# results) instead of compiling this file (the def twice).
 
 import ns2inclerr
 
@@ -15,7 +15,6 @@ $nimsuggest2 $file
 >changed $file
 !copy fixtures/mns2inclbody_v2.nim ns2inclerrbody.nim
 >highlight $file:9:9
-def;;skProc;;tns2_include_error.shout;;proc (s: string): string{.noSideEffect, gcsafe, raises: <inferred> [].};;$file;;7;;5;;""
 def;;skProc;;tns2_include_error.shout;;proc (s: string): string{.noSideEffect, gcsafe, raises: <inferred> [].};;$file;;7;;5;;""
 use;;skProc;;tns2_include_error.shout;;proc (s: string): string{.noSideEffect, gcsafe, raises: <inferred> [].};;$file;;9;;8;;""
 !del ns2inclerr.nim

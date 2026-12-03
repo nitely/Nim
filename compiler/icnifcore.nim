@@ -25,7 +25,7 @@
 import std / [syncio, algorithm, tables]
 from std / os import removeFile, moveFile, getFileInfo
 import std / times
-import options, pathutils, typekeys
+import options, pathutils, typekeys, lineinfos
 import "../dist/nimony/src/lib" / [nifcore, nifcoreparse, nifreader, bif]
 
 # One shared literals pool + tag pool for the whole process — the nifcore
@@ -275,6 +275,69 @@ proc loadSemDeps*(path: string): SemDeps =
               skip c
         else:
           skip c
+      else:
+        skip c
+
+proc nsErrorsFile*(config: ConfigRef; suffix: string): string =
+  ## The messages of the module `suffix` when `nim m` built it with errors under
+  ## `--nsKeepErrors` (see `writeNsErrors`).
+  semanticFile(config, suffix, ".s.errors.bif").string
+
+proc writeNsErrors*(config: ConfigRef; thisModule: int32) =
+  ## `--nsKeepErrors`: next to the NIF of a module built with errors, the
+  ## messages `nim m` reported, as `(nserrors (msg "file" line col sev "text")...)`,
+  ## so nimsuggest2's `chk` reports them while it loads the NIF. Removed when
+  ## the module builds without errors again.
+  let path = toGeneratedFile(config, AbsoluteFile(modname(thisModule, config)),
+    ".s.errors.bif").string
+  if not config.nsErrorsKept:
+    removeFile(path)
+    return
+  var dest = newIcBuilder(8 * config.nsDiagnostics.len + 2)
+  dest.openTag "nserrors"
+  for d in config.nsDiagnostics:
+    dest.openTag "msg"
+    dest.addStrLit d.file
+    dest.addIntLit d.line
+    dest.addIntLit d.col
+    dest.addIntLit ord(d.sev)
+    dest.addStrLit d.msg
+    dest.closeTag()
+  dest.closeTag()
+  storeBifStable(dest, path, "." & extractModuleSuffix(path))
+
+proc loadNsErrors*(path: string): seq[NsDiagnostic] =
+  ## Reads what `writeNsErrors` wrote; empty when there is no such file.
+  result = @[]
+  var f: File = nil
+  if not open(f, path, fmRead): return
+  var m: BifModule = default(BifModule)
+  try:
+    m = bif.loadFromFile(f)
+  finally:
+    close(f)
+  var c = m.buf.beginRead()
+  if not c.hasMore or c.kind != TagLit: return
+  c.into:
+    while c.hasMore:
+      if c.kind == TagLit:
+        var d: NsDiagnostic = ("", 0, 0, "", Severity.Error)
+        var ints: seq[int64] = @[]
+        var strs: seq[string] = @[]
+        c.into:
+          while c.hasMore:
+            case c.kind
+            of StrLit: strs.add strVal(c)
+            of IntLit: ints.add intVal(c)
+            else: discard
+            skip c
+        if strs.len == 2 and ints.len == 3 and ints[2] in 0..ord(high(Severity)):
+          d.file = strs[0]
+          d.msg = strs[1]
+          d.line = ints[0].int
+          d.col = ints[1].int
+          d.sev = Severity(ints[2])
+          result.add d
       else:
         skip c
 

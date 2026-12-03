@@ -2384,6 +2384,18 @@ proc writeNifModule*(config: ConfigRef; thisModule: int32; n: PNode;
         off.inst.state == Complete:
       writeType(w, bottom, off.inst)
 
+  # A top-level statement an error aborted (`sem.semTopLevelStmt`) can have
+  # declared a symbol before it failed: it is in the interface but in no
+  # statement written above. Write its definition, else an importer's loader
+  # finds none for it.
+  if config.errorCounter > 0:
+    for syms in [publicInterface, hiddenInterface]:
+      for s in syms:
+        if s.kindImpl != skModule and shouldWriteSymDef(w, s):
+          s.state = Sealed
+          if restoresWrittenState(config): w.writtenSyms.add s
+          writeSymDef(w, bottom, s)
+
   # the implTag is used to tell the loader that the
   # bottom of the file is the implementation of the module:
   content.addParLe implTag, NoLineInfo

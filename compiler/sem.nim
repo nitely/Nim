@@ -942,13 +942,54 @@ proc importSystemOnce(c: PContext, n: PNode) =
   else:
     inc c.topStmts
 
+proc recoverContext(c: PContext) =
+  # clean up in case of a semantic error: We clean up the stacks, etc. This is
+  # faster than wrapping every stack operation in a 'try finally' block and
+  # requires far less code.
+  c.currentScope = c.topLevelScope
+  while getCurrOwner(c).kind != skModule: popOwner(c)
+  while c.p != nil and c.p.owner.kind != skModule: c.p = c.p.next
+
+proc semTopLevelStmt(c: PContext; n: PNode): PNode =
+  ## When errors do not stop the compiler (`nim check`, `nim m`): an error that
+  ## aborts a top-level statement (a `globalError`) loses that statement only,
+  ## not the rest of the module. Under `nim ns` the module's NIF then holds the
+  ## rest, so its importers build on it; a symbol the lost statement had already
+  ## declared is written by `ast2nif.writeNifModule`.
+  flushBodiesBeforeTopLevelStmt(c, n, recovering = true)
+  let infoContextLen = msgs.getInfoContextLen(c.config)
+  let (options, notes, optionStack) = (c.config.options, c.config.notes, c.optionStack)
+  let inGenericInst = c.inGenericInst
+  try:
+    result = semStmt(c, n, {})
+  except ERecoverableError:
+    recoverContext(c)
+    msgs.setInfoContextLen(c.config, infoContextLen)
+    (c.config.options, c.config.notes, c.optionStack) = (options, notes, optionStack)
+    c.inGenericInst = inGenericInst
+    # all zero at the top level, whatever the statement left them at
+    c.inGenericContext = 0
+    c.inStaticContext = 0
+    c.inUnrolledContext = 0
+    c.compilesContextId = 0
+    c.inTypeContext = 0
+    c.inTypeofContext = 0
+    c.inConceptDecl = 0
+    c.inParallelStmt = 0
+    result = newNodeI(nkEmpty, n.info)
+
 proc semStmtAndGenerateGenerics(c: PContext, n: PNode): PNode =
   importSystemOnce(c, n)
   if sfNoForward in c.module.flags:
     result = semAllTypeSections(c, n)
   else:
     result = n
-  result = semStmt(c, result, {})
+  let recovering = c.config.errorMax > 1 and result.kind == nkStmtList
+  if recovering:
+    for i in 0..<result.len:
+      result[i] = semTopLevelStmt(c, result[i])
+  else:
+    result = semStmt(c, result, {})
   # The body pass (doc/parallel_compiler.md §2.1, stage 1): the module's header
   # is complete, so every unit's declare-before-use view is now the whole
   # top-level scope. It runs BEFORE `hloStmt`/`trackStmt` so the module's own
@@ -956,7 +997,7 @@ proc semStmtAndGenerateGenerics(c: PContext, n: PNode): PNode =
   # past that point would make every top-level call pessimistic, which is a
   # bigger change than this stage is trying to make.
   if c.bodyTasks.len > 0:
-    drainBodyTasks(c)
+    drainBodyTasks(c, recovering)
   when false:
     # Code generators are lazy now and can deal with undeclared procs, so these
     # steps are not required anymore and actually harmful for the upcoming
@@ -983,14 +1024,6 @@ proc semStmtAndGenerateGenerics(c: PContext, n: PNode): PNode =
     if sfMainModule in c.module.flags:
       collectVTableDispatchers(c.graph)
 
-proc recoverContext(c: PContext) =
-  # clean up in case of a semantic error: We clean up the stacks, etc. This is
-  # faster than wrapping every stack operation in a 'try finally' block and
-  # requires far less code.
-  c.currentScope = c.topLevelScope
-  while getCurrOwner(c).kind != skModule: popOwner(c)
-  while c.p != nil and c.p.owner.kind != skModule: c.p = c.p.next
-
 proc semWithPContext*(c: PContext, n: PNode): PNode =
   # no need for an expensive 'try' if we stop after the first error anyway:
   if c.config.errorMax <= 1:
@@ -1008,6 +1041,7 @@ proc semWithPContext*(c: PContext, n: PNode): PNode =
         c.suggestionsMade = true
         result = nil
       else:
+        c.config.semAborted = true
         result = newNodeI(nkEmpty, n.info)
       #if c.config.ideActive: findSuggest(c, n)
 
@@ -1296,6 +1330,7 @@ proc semCyclePhase*(c: PContext; n: PNode; phase: CyclePhase) =
     try:
       semCyclePhaseImpl(c, n, phase)
     except ERecoverableError:
+      c.config.semAborted = true
       recoverContext(c)
       c.inGenericInst = oldInGenericInst
       msgs.setInfoContextLen(c.config, oldContextLen)

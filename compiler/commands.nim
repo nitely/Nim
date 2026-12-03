@@ -1016,6 +1016,9 @@ proc processSwitch*(switch, arg: string, pass: TCmdLinePass, info: TLineInfo;
     if pass in {passCmd2, passPP} and fileExists(arg):
       let root = canonicalizePath(conf, AbsoluteFile arg).string
       if root notin conf.nsRoots: conf.nsRoots.add root
+  of "nskeeperrors":
+    # `nim m` run by `nim ns` only (see options.nsKeepErrors).
+    conf.nsKeepErrors = switchOn(arg)
   of "icmainmodule":
     expectArg(conf, switch, arg, pass, info)
     if arg notin conf.icMainModules: conf.icMainModules.add arg

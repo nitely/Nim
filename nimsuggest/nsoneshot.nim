@@ -21,6 +21,8 @@ when not defined(nimcore):
 import compiler / [options, commands, modules, msgs, pipelines, sigmatch, ast, idents,
   modulegraphs, prefixmatches, lineinfos, cmdlinehelper, pathutils, condsyms,
   syntaxes, suggestsymdb, lexer, ast2nif, idetools, icconfig, icmodnames, sighashes]
+from compiler / icnifcore import loadNsErrors, nsErrorsFile
+from compiler / typekeys import cachedModuleSuffix
 
 const HighestSuggestProtocolVersion = 4
 const Usage = """
@@ -55,6 +57,7 @@ var
   gCacheDir = "" # the nimcache every project is built into
   gNsModules: HashSet[string] # the project's modules, as `nim ns` reported them
   gNsIncluders: Table[string, string] # included file -> the module including it
+  gNsErrorModules: seq[string] # the modules `nim ns` built with errors
   gParallelBuild = "" # `--parallelBuild`'s value, passed on to `nim ns`
 
 proc myLog(s: string) =
@@ -347,6 +350,13 @@ proc useNsReport(graph: ModuleGraph; output: string) =
       module = line.substr("icmodule:".len)
       graph.icVerify(module)
       gNsModules.incl module
+    elif line.startsWith("icerrors:"):
+      # Its NIF is loaded like any other: what it has errors in is reported by
+      # `chk` from what `nim m` kept (see `addKeptErrors`).
+      module = line.substr("icerrors:".len)
+      graph.icVerify(module)
+      gNsModules.incl module
+      gNsErrorModules.add module
     elif line.startsWith("icfailed:"):
       module = line.substr("icfailed:".len)
       gNsModules.incl module
@@ -364,7 +374,8 @@ iterator reportedFiles(report: string): string =
   ## The modules and include files `nim ns` read
   for line in readFile(report).splitLines:
     let i = line.find(':')
-    if i > 0 and line.substr(0, i) in ["icmodule:", "icfailed:", "icdeferred:", "icinclude:"]:
+    if i > 0 and line.substr(0, i) in ["icmodule:", "icerrors:", "icfailed:", "icdeferred:",
+                                       "icinclude:"]:
       yield line.substr(i + 1)
 
 proc changedSince(report: string): bool =
@@ -374,6 +385,20 @@ proc changedSince(report: string): bool =
   let seen = getLastModificationTime(report)
   for f in reportedFiles(report):
     if fileExists(f) and getLastModificationTime(f) > seen: return true
+
+proc addKeptErrors(graph: ModuleGraph) =
+  ## `chk` reports the errors of the modules `nim ns` built with errors, as
+  ## `nim m` reported them, when they were loaded from their NIFs: compiling
+  ## them from source would compile their importers from source too.
+  let conf = graph.config
+  for module in gNsErrorModules:
+    let fileIdx = fileInfoIdx(conf, AbsoluteFile module)
+    if graph.icCompiledFromSource(fileIdx): continue
+    for d in loadNsErrors(nsErrorsFile(conf, cachedModuleSuffix(conf, fileIdx))):
+      let info = newLineInfo(fileInfoIdx(conf, AbsoluteFile d.file), d.line, d.col)
+      graph.suggestErrors.mgetOrPut(info.fileIndex, @[]).add Suggest(
+        section: ideChk, filePath: d.file, line: d.line, column: d.col,
+        doc: d.msg, forth: $d.sev)
 
 proc reaches(report, file: string): bool =
   ## Whether `nim ns` built `file`, or a module including it, for the project
@@ -1062,5 +1087,6 @@ proc oneShot*() =
     if graph.getModule(fileRoot) == nil:
       gRoot = fileRoot
       graph.compileRoot()
+  if q.cmd in {ideChk, ideChkFile}: graph.addKeptErrors()
   graph.answer(q.cmd, q.file, fileIndex, q.line, q.col, q.tag)
   quit 0

@@ -6,6 +6,7 @@ import sem, cgen, modulegraphs, ast, llstream, parser, msgs,
 when not defined(nimKochBootstrap):
   import vmdef
   import ast2nif
+  from icnifcore import writeNsErrors
   import nifstreams
   import "../dist/nimony/src/lib" / bitabs
 
@@ -203,6 +204,10 @@ proc finishPipelineModule(graph: ModuleGraph; module: PSym; idgen: IdGenerator;
     # (imported modules should be loaded from existing NIF files). Members of the
     # current strongly-connected import group (`--icGroup`) are the exception:
     # they are compiled from source here, so each must write its own NIF.
+    let writesOwnNif = graph.config.cmd == cmdM and
+      (sfMainModule in module.flags or
+        (graph.config.icGroup.len > 0 and
+          toFullPath(graph.config, module.position.FileIndex) in graph.config.icGroup))
     let shouldWriteNif =
       if graph.config.errorCounter > 0:
         # Never persist an artifact built from erroneous AST. `nim m` does exit
@@ -211,7 +216,12 @@ proc finishPipelineModule(graph: ModuleGraph; module: PSym; idgen: IdGenerator;
         # build then "succeeds" from a poisoned NIF — a silently wrong binary,
         # or an internal error once codegen meets an `nkError` body. Leaving the
         # outputs missing keeps the rule dirty so it re-fires and re-reports.
-        false
+        # Except for `nim ns`, which builds no binary: there, the importers of
+        # a module with errors build on its NIF, and the errors are kept next
+        # to it (`writeNsErrors`); the rule re-fires once its inputs change.
+        # Not when an error aborted the rest of the semcheck (see
+        # `options.semAborted`).
+        graph.config.nsKeepErrors and writesOwnNif and not graph.config.semAborted
       elif graph.config.ideActive:
         # nimsuggest (cmdM): persist NIF for cleanly-compiled, SAVED modules so
         # later queries load them instead of recompiling. Never persist the
@@ -223,10 +233,7 @@ proc finishPipelineModule(graph: ModuleGraph; module: PSym; idgen: IdGenerator;
           graph.config.m.fileInfos[module.position].dirtyFile.isEmpty
       else:
         ({optCompress, optGenBif} * graph.config.globalOptions != {}) or
-        (graph.config.cmd == cmdM and
-         (sfMainModule in module.flags or
-          (graph.config.icGroup.len > 0 and
-           toFullPath(graph.config, module.position.FileIndex) in graph.config.icGroup)))
+        writesOwnNif
     if shouldWriteNif and not graph.config.isDefined("nimscript"):
       topLevelStmts.add finalNode
       # Collect replay actions from both pragma computations and VM state diff
@@ -307,6 +314,11 @@ proc finishPipelineModule(graph: ModuleGraph; module: PSym; idgen: IdGenerator;
       for f in resolvedImportDeps:
         semDepPaths.add toFullPath(graph.config, f)
       writeSemDeps(graph.config, module.position.int32, semDepPaths)
+      if graph.config.nsKeepErrors and sfMainModule in module.flags:
+        # The messages of every module this process compiled, kept with the
+        # main one (an import cycle group is compiled together).
+        graph.config.nsErrorsKept = graph.config.errorCounter > 0
+        writeNsErrors(graph.config, module.position.int32)
 
 proc withoutCyclicPragma(n: PNode; cyclic: var bool): PNode =
   ## The module path of an import, without its pragmas. Like

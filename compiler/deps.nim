@@ -1290,6 +1290,10 @@ proc generateFrontendBuildFile(c: DepContext; forwardedArgs: seq[string]): strin
   b.addStrLit "m"
   b.addStrLit "--nimcache:" & nimcache
   for a in semanticArgs(c.config): b.addStrLit a
+  if c.config.cmd == cmdNs:
+    # A module with errors still gets its NIF: its importers build on it
+    # instead of failing with it (see `options.nsKeepErrors`).
+    b.addStrLit "--nsKeepErrors:on"
   # Add search paths
   for p in c.config.searchPaths:
     b.addStrLit "--path:" & p.string
@@ -2040,7 +2044,8 @@ proc failedToBuild(c: DepContext; node: Node): bool =
 proc reportToNimsuggest(c: DepContext; cacheDir: string; started: Time) =
   ## `nim ns`: writes the project's `nsReportName` in `cacheDir`, one line each
   ## for where the semantic NIFs are, the precompiled config, every module this
-  ## run built (`icmodule:`), failed to build (`icfailed:`) or could not check
+  ## run built (`icmodule:`), built with errors (`icerrors:`, its messages are
+  ## in its `nsErrorsFile`), failed to build (`icfailed:`) or could not check
   ## (`icdeferred:`), so nimsuggest2 loads only NIFs nifmake built, the files
   ## each of those modules includes (`icinclude:`, after the module) and the
   ## `--nsRoot` modules (`icroot:`), so the next run builds them again. Its
@@ -2052,6 +2057,7 @@ proc reportToNimsuggest(c: DepContext; cacheDir: string; started: Time) =
     let kind =
       if node.deferred: "icdeferred:"
       elif c.failedToBuild(node): "icfailed:"
+      elif fileExists(nsErrorsFile(c.config, node.files[0].modname)): "icerrors:"
       else: "icmodule:"
     lines.add kind & node.files[0].nimFile
     for i in 1 ..< node.files.len:

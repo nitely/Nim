@@ -965,6 +965,10 @@ when not defined(nimKochBootstrap):
             break
     g.icStale[k] = result
 
+proc icCompiledFromSource*(g: ModuleGraph; fileIdx: FileIndex): bool =
+  ## Under `ideNsNifs`: whether this process compiled `fileIdx` from source.
+  g.icFromSource.contains(fileIdx.int)
+
 proc icNoteFromSource*(g: ModuleGraph; fileIdx: FileIndex) =
   ## Only the memoized staleness of `fileIdx`'s importers changes: they are
   ## stale now.

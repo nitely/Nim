@@ -190,4 +190,6 @@ when not defined(selftest):
   handleCmdLine(newIdentCache(), conf)
   when declared(GC_setMaxPause):
     echo GC_getStatistics()
-  msgQuit(int8(conf.errorCounter > 0))
+  # Under `--nsKeepErrors` errors with a NIF written do not fail the `nim m`
+  # rule, so its importers build (see `options.nsKeepErrors`).
+  msgQuit(int8(conf.errorCounter > 0 and not conf.nsErrorsKept))

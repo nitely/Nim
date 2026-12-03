@@ -15,5 +15,5 @@ chk;;skUnknown;;;;Error;;$file;;7;;16;;"attempting to call routine: \'notInLib\'
 chk;;skUnknown;;;;Error;;$file;;7;;16;;"attempting to call routine: \'notInLib\'\x0A  found \'notInLib\' [unknown declared in tests/tns2_chk_project.nim(7, 9)]";;0
 chk;;skUnknown;;;;Error;;$file;;7;;16;;"attempting to call undeclared routine: \'notInLib\'";;0
 chk;;skUnknown;;;;Error;;$file;;7;;16;;"expression \'\' has no type (or is ambiguous)";;0
-chk;;skUnknown;;;;Hint;;???;;0;;-1;;"> (toplevel): import: tests/tns2_chk_project.nim [Processing]";;0
+chk;;skUnknown;;;;Hint;;???;;0;;-1;;">> (toplevel): import(dirty): tests/tns2_chk_project.nim [Processing]";;0
 """
