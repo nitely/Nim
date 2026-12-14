@@ -1,12 +1,13 @@
 discard """
-  description: '''IC: lambda lifting a generic instance again, for another module of the same codegen batch, gives the same result as the first time'''
+  description: '''IC: a generic instance with lambdas to lift is the same in each module that a codegen batch emits it into'''
 """
 
 #? metamorphic
 
 # `get` has a `typedesc` param, so no module is the home of its instance: it is
-# lifted once for each module that uses it. The merge stage keeps the copy of
-# the module that sorts first, `c1`, which is generated after `c2`.
+# emitted into each module that uses it. The merge stage keeps the copy of the
+# module that sorts first, `c1`, which is generated after `c2`. Lambda lifting
+# works only once per routine, so the copies have to come from the same lift.
 
 #!FILE z.nim
 type R* = object
@@ -21,7 +22,7 @@ proc viaIter*(T: typedesc[R]): int =
     i()
   f()
 
-# the body of the outermost routine has to create its env each time
+# the outermost routine has to create its env in each copy
 proc viaProc*(T: typedesc[R]): int =
   let x = 1
   proc f(): int = x
