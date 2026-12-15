@@ -168,6 +168,8 @@ type
     inUnrolledContext*: int    # > 0 if we are unrolling a loop
     compilesContextId*: int    # > 0 if we are in a ``compiles`` magic
     compilesContextIdGenerator*: int
+    compilesRoutines*: seq[PSym]
+      ## routines declared inside a `compiles` check, see `tryExpr`
     inGenericInst*: int        # > 0 if we are instantiating a generic
     converters*: seq[PSym]
     patterns*: seq[PSym]       # sequence of pattern matchers

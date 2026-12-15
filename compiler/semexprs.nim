@@ -2596,6 +2596,7 @@ proc tryExpr(c: PContext, n: PNode, flags: TExprFlags = {}): PNode =
   let oldErrorCount = c.config.errorCounter
   let oldErrorMax = c.config.errorMax
   let oldCompilesId = c.compilesContextId
+  let oldRoutinesLen = c.compilesRoutines.len
   # if this is a nested 'when compiles', do not increase the ID so that
   # generic instantiations can still be cached for this level.
   if c.compilesContextId == 0:
@@ -2640,6 +2641,14 @@ proc tryExpr(c: PContext, n: PNode, flags: TExprFlags = {}): PNode =
   c.config.m.errorOutputs = oldErrorOutputs
   c.config.errorCounter = oldErrorCount
   c.config.errorMax = oldErrorMax
+  if result == nil:
+    # The routines declared by a failed check may not be fully checked, but
+    # IC can still write them, through the hooks and instances of their local
+    # types. `sfError` keeps the backend from generating them.
+    for i in oldRoutinesLen ..< c.compilesRoutines.len:
+      c.compilesRoutines[i].incl sfError
+  if oldCompilesId == 0:
+    c.compilesRoutines.setLen 0
   when defined(nimsuggest):
     # Restore the error hook
     c.graph.config.structuredErrorHook = tempHook

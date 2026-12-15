@@ -2302,6 +2302,7 @@ proc semInferredLambda(c: PContext, pt: LayeredIdTable, n: PNode): PNode =
     #params[i].sym.owner() = s
   openScope(c)
   pushOwner(c, s)
+  if c.compilesContextId > 0: c.compilesRoutines.add s
   addParams(c, params, skProc)
   pushProcCon(c, s)
   addResult(c, n, n.typ.returnType, skProc)
@@ -2881,6 +2882,7 @@ proc semProcAux(c: PContext, n: PNode, kind: TSymKind,
   # where the proc was declared
   let declarationScope = c.currentScope
   pushOwner(c, s)
+  if c.compilesContextId > 0: c.compilesRoutines.add s
   openScope(c)
 
   # process parameters:
