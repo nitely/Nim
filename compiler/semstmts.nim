@@ -1822,6 +1822,12 @@ proc checkCovariantParamsUsages(c: PContext; genericType: PType) =
       discard
   discard traverseSubTypes(c, body)
 
+proc dropGcSafe(t, body: PType) =
+  ## Only a proc can be gcsafe. On another type the flag would only make it
+  ## different from an equal type, see `sameFlags`.
+  if tfGcSafe in t.flags and body.skipTypes({tyAlias, tyGenericInst}).kind != tyProc:
+    excl(t, tfGcSafe)
+
 proc typeSectionRightSidePass(c: PContext, n: PNode) =
   for i in 0..<n.len:
     var a = n[i]
@@ -1892,6 +1898,7 @@ proc typeSectionRightSidePass(c: PContext, n: PNode) =
           if tfInheritable in oldFlags and tfFinal in body.flags:
             excl(body, tfFinal)
         s.typ[^1] = body
+        dropGcSafe(s.typ, body)
         if tfCovariant in s.typ.flags:
           checkCovariantParamsUsages(c, s.typ)
           # XXX: This is a temporary limitation:
@@ -1920,6 +1927,7 @@ proc typeSectionRightSidePass(c: PContext, n: PNode) =
         # this can happen for e.g. tcan_alias_specialised_generic:
         assignType(s.typ, t)
         #debug s.typ
+      dropGcSafe(s.typ, s.typ)
       s.ast = a
       popOwner(c)
       # If the right hand side expression was a macro call we replace it with

@@ -1716,6 +1716,16 @@ proc createTypeBoundOps(g: ModuleGraph; c: PContext; orig: PType; info: TLineInf
       inst(g, c, canon, k, idgen, info)
     if canon != orig:
       setAttachedOp(g, idgen.module, orig, k, getAttachedOp(g, canon, k))
+    if skipped != canon and skipped != orig:
+      # the type info is generated for `skipped`, not for the `tyGenericInst`:
+      setAttachedOp(g, idgen.module, skipped, k, getAttachedOp(g, canon, k))
+
+  if skipped != canon and g.config.selectedGC in {gcArc, gcOrc, gcYrc, gcAtomicArc}:
+    # The hooks of an equal type are reused, so `atomicRefOp` did not lift the
+    # hooks of the object that `skipped` refers to. Its type info needs them:
+    let refType = skipped.skipTypes({tyOwned})
+    if refType.kind == tyRef:
+      createTypeBoundOps(g, c, refType.elementType, info, idgen)
 
   if not isTrivial(getAttachedOp(g, orig, attachedDestructor)):
     #or not isTrivial(orig.assignment) or
